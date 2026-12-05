@@ -1,5 +1,8 @@
 .DEFAULT_GOAL := help
-.PHONY: help build release test run app open icon clean resolve
+.PHONY: help build release test run app open dist icon clean resolve
+
+# Release version: VERSION=1.2.3 make dist, else the latest git tag, else 0.1.0.
+export VERSION ?= $(or $(shell git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//'),0.1.0)
 
 # App builds reuse scripts/bundle.sh's overrides (CommandLineTools lacks the SwiftUI macro plugin).
 # Tests must use the default toolchain: the override lacks the Testing module.
@@ -29,6 +32,13 @@ app: ## Package build/Duffer.app (release)
 
 open: app ## Package and open build/Duffer.app
 	open build/Duffer.app
+
+dist: app ## Package dist/Duffer-<version>.dmg, .zip and SHA256SUMS
+	rm -rf dist .build/dmg && mkdir -p dist .build/dmg
+	cp -R build/Duffer.app .build/dmg/ && ln -s /Applications .build/dmg/Applications
+	hdiutil create -volname Duffer -srcfolder .build/dmg -ov -format UDZO dist/Duffer-$(VERSION).dmg
+	ditto -c -k --sequesterRsrc --keepParent build/Duffer.app dist/Duffer-$(VERSION).zip
+	cd dist && shasum -a 256 Duffer-* > SHA256SUMS
 
 icon: ## Regenerate Resources/AppIcon.icns from scripts/make_icon.swift
 	swiftc -O scripts/make_icon.swift -o .build/make_icon

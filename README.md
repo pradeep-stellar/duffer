@@ -41,6 +41,7 @@ Common tasks are in the `Makefile`. Run `make` or `make help` to list them.
 | `make run` | Build and launch the debug binary |
 | `make app` | Package `build/Duffer.app` (release build with help book and icon) |
 | `make open` | Package and open `build/Duffer.app` |
+| `make dist` | Package `dist/Duffer-<version>.dmg`, `.zip` and `SHA256SUMS` (`VERSION=1.2.3 make dist` to set the version) |
 | `make icon` | Regenerate `Resources/AppIcon.icns` from `scripts/make_icon.swift` |
 | `make resolve` | Resolve package dependencies |
 | `make clean` | Remove `.build/` and `build/` |
@@ -66,8 +67,21 @@ scripts/          bundle.sh (packages the .app), make_icon.swift (draws the icon
 
 `.github/workflows/build.yml` runs `swift build` and `swift test` on `macos-latest` for every push to `main` and every pull request.
 
+## Releases
+
+Installers are published on the repository's **Releases** page. To cut a release, push a version tag:
+
+```sh
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+`.github/workflows/release.yml` then runs the tests, builds a universal (Apple silicon + Intel) `Duffer.app`, and publishes `Duffer-0.2.0.dmg`, `Duffer-0.2.0.zip` and `SHA256SUMS` with generated release notes. The tag sets the app version; tags with a suffix such as `v0.3.0-beta.1` are marked as pre-releases.
+
+To install, open the DMG and drag Duffer to Applications. Releases are ad-hoc signed but not notarised, so macOS blocks the first launch: right-click the app and choose **Open**, or run `xattr -dr com.apple.quarantine /Applications/Duffer.app`.
+
 ## Notes
 
-- The app is not signed or notarised. Running `build/Duffer.app` from Finder may need **right-click → Open** the first time.
+- The app is ad-hoc signed, not notarised. Running `build/Duffer.app` from Finder may need **right-click → Open** the first time.
 - Help Viewer may not find the help book until the app is copied to `/Applications` and launched once.
 - The embedded terminal and external editor features run commands on your machine. Use them knowingly.
