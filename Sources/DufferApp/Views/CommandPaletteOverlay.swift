@@ -99,6 +99,9 @@ struct CommandPaletteOverlay: View {
                         .onSubmit {
                             runSelected()
                         }
+                        .onKeyPress(.upArrow) { moveSelection(-1); return .handled }
+                        .onKeyPress(.downArrow) { moveSelection(1); return .handled }
+                        .onChange(of: query) { selectedIndex = 0 }
                         .onExitCommand {
                             appState.showCommandPalette = false
                         }
@@ -107,6 +110,7 @@ struct CommandPaletteOverlay: View {
 
                 Divider()
 
+                ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 2) {
                         ForEach(Array(filteredActions.enumerated()), id: \.element.id) { idx, action in
@@ -137,6 +141,7 @@ struct CommandPaletteOverlay: View {
                             .foregroundStyle(idx == selectedIndex ? Color.white : Color.primary)
                             .cornerRadius(6)
                             .contentShape(Rectangle())
+                            .id(idx)
                             .onTapGesture {
                                 action.perform()
                                 appState.showCommandPalette = false
@@ -146,6 +151,8 @@ struct CommandPaletteOverlay: View {
                     .padding(6)
                 }
                 .frame(maxHeight: 320)
+                .onChange(of: selectedIndex) { proxy.scrollTo(selectedIndex) }
+                }
             }
             .frame(width: 520)
             .background(Color(nsColor: .windowBackgroundColor))
@@ -157,6 +164,12 @@ struct CommandPaletteOverlay: View {
         .onAppear {
             isFocused = true
         }
+    }
+
+    private func moveSelection(_ delta: Int) {
+        let count = filteredActions.count
+        guard count > 0 else { return }
+        selectedIndex = (min(selectedIndex, count - 1) + delta + count) % count
     }
 
     private func runSelected() {

@@ -8,6 +8,45 @@ public struct ArchiveService: Sendable {
         url.pathExtension.lowercased() == "zip"
     }
 
+    public struct ArchiveEntry: Sendable, Equatable {
+        public let path: String
+        public let size: Int64
+        public let isDirectory: Bool
+
+        public init(path: String, size: Int64, isDirectory: Bool) {
+            self.path = path
+            self.size = size
+            self.isDirectory = isDirectory
+        }
+    }
+
+    /// Archives the preview pane can list (ZIP via zipinfo, TAR family via tar, which auto-detects compression).
+    public static func isPreviewableArchive(_ url: URL) -> Bool {
+        let name = url.lastPathComponent.lowercased()
+        return [".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz"].contains { name.hasSuffix($0) }
+    }
+
+    public func entries(in archiveURL: URL) async throws -> [ArchiveEntry] {
+        if archiveURL.pathExtension.lowercased() == "zip" {
+            let output = try await runProcess("/usr/bin/zipinfo", arguments: ["-l", archiveURL.path])
+            return output.split(separator: "\n").compactMap { line in
+                guard let parsed = parseZipInfoLine(String(line)) else { return nil }
+                return ArchiveEntry(path: parsed.path, size: parsed.size, isDirectory: parsed.path.hasSuffix("/"))
+            }
+        }
+        let output = try await runProcess("/usr/bin/tar", arguments: ["-tvf", archiveURL.path])
+        return Self.parseTarVerbose(output)
+    }
+
+    /// Parses `tar -tvf` lines: perms, links, owner, group, size, month, day, time/year, name.
+    public static func parseTarVerbose(_ output: String) -> [ArchiveEntry] {
+        output.split(separator: "\n").compactMap { line in
+            let parts = line.split(maxSplits: 8, omittingEmptySubsequences: true, whereSeparator: { $0.isWhitespace })
+            guard parts.count == 9, let kind = parts[0].first, "-dlhc".contains(kind) else { return nil }
+            return ArchiveEntry(path: String(parts[8]), size: Int64(parts[4]) ?? 0, isDirectory: kind == "d")
+        }
+    }
+
     public func listEntries(in archiveURL: URL, subpath: String = "") async throws -> [FileItem] {
         let output = try await runProcess("/usr/bin/zipinfo", arguments: ["-l", archiveURL.path])
         let normalizedSub = subpath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -95,12 +134,12 @@ public struct ArchiveService: Sendable {
 
     private func parseZipInfoLine(_ line: String) -> (size: Int64, path: String)? {
         // Standard zipinfo -l line:
-        // -rw-r--r--  2.0 unx     1234 b- defN 26-Dec-03 21:00 folder/file.txt
-        let parts = line.split(maxSplits: 8, omittingEmptySubsequences: true, whereSeparator: { $0.isWhitespace })
-        guard parts.count >= 9 else { return nil }
+        // -rw-r--r--  2.0 unx     1234 b- 456 defN 26-Dec-03 21:00 folder/file.txt
+        let parts = line.split(maxSplits: 9, omittingEmptySubsequences: true, whereSeparator: { $0.isWhitespace })
+        guard parts.count >= 10 else { return nil }
         guard parts[0].hasPrefix("-") || parts[0].hasPrefix("d") else { return nil }
         let size = Int64(parts[3]) ?? 0
-        let path = String(parts[8])
+        let path = String(parts[9])
         return (size, path)
     }
 

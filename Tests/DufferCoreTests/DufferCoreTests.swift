@@ -215,4 +215,49 @@ struct DufferCoreTests {
         #expect(res.left[URL(fileURLWithPath: "/L/updated.txt")] == .newer)
         #expect(res.right[URL(fileURLWithPath: "/R/updated.txt")] == .older)
     }
+
+    @Test("MarkdownHTML renders blocks and neutralises unsafe input")
+    func markdownHTML() {
+        let md = "# Title\n\nhi **b** *i* `<c>` [ok](https://a.b) [bad](javascript:alert(1))\n\n- a\n  - nested\n1. n\n\n| h1 | h2 |\n|---|---|\n| x | y |\n\n<script>x</script>\n\n```\nlet x = 1 < 2\n```\n"
+        let html = MarkdownHTML.body(md)
+        #expect(html.contains("<h1>Title</h1>"))
+        #expect(html.contains("<strong>b</strong>") && html.contains("<em>i</em>"))
+        #expect(html.contains("<code>&lt;c&gt;</code>"))
+        #expect(html.contains("<a href=\"https://a.b\">ok</a>"))
+        #expect(!html.contains("javascript:") && !html.contains("<script>"))
+        #expect(html.contains("<ul><li>a</li><ul><li>nested</li></ul></ul><ol><li>n</li></ol>"))
+        #expect(html.contains("<th>h1</th>") && html.contains("<td>y</td>"))
+        #expect(html.contains("<pre><code>let x = 1 &lt; 2</code></pre>"))
+    }
+
+    @Test("DelimitedText handles quotes, embedded delimiters and CRLF")
+    func delimitedText() {
+        #expect(DelimitedText.parse("a,\"b,c\"\r\n1,\"say \"\"hi\"\"\"\n") == [["a", "b,c"], ["1", "say \"hi\""]])
+        #expect(DelimitedText.parse("x\ty", delimiter: "\t") == [["x", "y"]])
+    }
+
+    @Test("HexDump formats offsets, hex and printable ASCII")
+    func hexDump() {
+        let out = HexDump.format(Data("Hi\n".utf8))
+        #expect(out.hasPrefix("00000000  48 69 0A"))
+        #expect(out.hasSuffix("Hi."))
+    }
+
+    @Test("SyntaxHighlighter colours keywords, strings, comments and numbers")
+    func syntaxHighlighter() {
+        let src = "let x = \"a\" // c\n42"
+        let ns = src as NSString
+        let tokens = SyntaxHighlighter.tokens(in: src, family: .clike)
+        #expect(tokens.map { "\($0.kind):\(ns.substring(with: $0.range))" } == ["keyword:let", "string:\"a\"", "comment:// c", "number:42"])
+    }
+
+    @Test("ArchiveService parses tar -tvf listings")
+    func tarListing() {
+        let out = "-rw-r--r--  0 me staff  3 Dec  4 08:42 hello.txt\ndrwxr-xr-x  0 me staff  0 Dec  4 08:42 d/\n"
+        let entries = ArchiveService.parseTarVerbose(out)
+        #expect(entries == [
+            ArchiveService.ArchiveEntry(path: "hello.txt", size: 3, isDirectory: false),
+            ArchiveService.ArchiveEntry(path: "d/", size: 0, isDirectory: true)
+        ])
+    }
 }

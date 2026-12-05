@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 
 struct PreviewPaneView: View {
     let item: FileItem?
+    @State private var extraRows: [(label: String, value: String)] = []
 
     private static let byteFormatter: ByteCountFormatter = {
         let bf = ByteCountFormatter()
@@ -66,6 +67,9 @@ struct PreviewPaneView: View {
                             }
                             metadataRow("Permissions", item.formattedPermissions)
                             metadataRow("Path", item.url.path)
+                            ForEach(Array(extraRows.enumerated()), id: \.offset) { _, row in
+                                metadataRow(row.label, row.value)
+                            }
                         }
                     }
                     .padding(12)
@@ -86,10 +90,17 @@ struct PreviewPaneView: View {
         }
         .frame(minWidth: 240, idealWidth: 280, maxWidth: 380)
         .background(Color(nsColor: .windowBackgroundColor))
+        .task(id: item?.url) {
+            extraRows = []
+            if let item { extraRows = await PreviewMetadata.rows(for: item) }
+        }
     }
 
+    /// Picks the most specific viewer for the file; anything without one goes to Quick Look.
     @ViewBuilder
     private func previewContent(for item: FileItem) -> some View {
+        let ext = item.fileExtension.lowercased()
+        let type = item.contentType
         if item.isFolderContainer {
             VStack(spacing: 8) {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
@@ -100,7 +111,9 @@ struct PreviewPaneView: View {
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let utType = item.contentType, utType.conforms(to: .image) {
+        } else if ["html", "htm", "xhtml", "svg"].contains(ext) {
+            WebPagePreviewView(url: item.url)
+        } else if let type, type.conforms(to: .image) {
             if let nsImage = NSImage(contentsOf: item.url) {
                 Image(nsImage: nsImage)
                     .resizable()
@@ -109,15 +122,25 @@ struct PreviewPaneView: View {
             } else {
                 fallbackIcon(for: item)
             }
-        } else if let utType = item.contentType, utType.conforms(to: .pdf) {
+        } else if let type, type.conforms(to: .pdf) {
             PDFKitPreviewView(url: item.url)
-        } else if let utType = item.contentType,
-                  (utType.conforms(to: .movie) || utType.conforms(to: .audio)) {
+        } else if let type, (type.conforms(to: .movie) || type.conforms(to: .audio)) {
             AVPlayerPreviewView(url: item.url)
+        } else if ArchiveService.isPreviewableArchive(item.url) {
+            ArchiveListingView(url: item.url)
+        } else if ["md", "markdown"].contains(ext) {
+            MarkdownPreviewView(url: item.url)
+        } else if let type, type.conforms(to: .font) || ["ttf", "otf", "ttc"].contains(ext) {
+            FontPreviewView(url: item.url)
+        } else if ["csv", "tsv"].contains(ext) {
+            DelimitedPreviewView(url: item.url, delimiter: ext == "tsv" ? "\t" : ",")
         } else if isLikelyTextFile(item) {
-            TextFilePreviewView(url: item.url)
+            TextFilePreviewView(url: item.url, family: SyntaxHighlighter.family(forExtension: ext))
+        } else if type == nil || type?.identifier.hasPrefix("dyn.") == true || type == .data {
+            // Unknown type: TextFilePreviewView shows UTF-8 text as text and anything else as hex.
+            TextFilePreviewView(url: item.url, family: nil)
         } else {
-            fallbackIcon(for: item)
+            QuickLookPreviewView(url: item.url)
         }
     }
 
@@ -181,32 +204,5 @@ private struct AVPlayerPreviewView: NSViewRepresentable {
 
     func updateNSView(_ nsView: AVPlayerView, context: Context) {
         nsView.player = AVPlayer(url: url)
-    }
-}
-
-private struct TextFilePreviewView: View {
-    let url: URL
-    @State private var snippet: String = ""
-
-    var body: some View {
-        ScrollView([.vertical, .horizontal]) {
-            Text(snippet)
-                .font(.system(size: 11, design: .monospaced))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
-                .textSelection(.enabled)
-        }
-        .task(id: url) {
-            snippet = loadSnippet(from: url)
-        }
-    }
-
-    private func loadSnippet(from url: URL) -> String {
-        guard let handle = try? FileHandle(forReadingFrom: url) else {
-            return "(Unable to read file)"
-        }
-        defer { try? handle.close() }
-        let data = (try? handle.read(upToCount: 16_384)) ?? Data()
-        return String(data: data, encoding: .utf8) ?? "(Binary or non-UTF8 content)"
     }
 }

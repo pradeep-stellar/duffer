@@ -1,0 +1,15 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Full Xcode on the runner provides the SwiftUI/Testing macro plugins, so no SDK overrides.
+      - run: swift build
+      - run: swift test

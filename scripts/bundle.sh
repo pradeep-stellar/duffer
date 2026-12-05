@@ -35,6 +35,12 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" <<'PLIST'
     <string>Duffer</string>
     <key>CFBundleIdentifier</key>
     <string>com.duffer.filemanager</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleHelpBookFolder</key>
+    <string>Duffer.help</string>
+    <key>CFBundleHelpBookName</key>
+    <string>com.duffer.filemanager.help</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
@@ -54,5 +60,12 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
+
+cp "$ROOT_DIR/Resources/AppIcon.icns" "$BUNDLE_DIR/Contents/Resources/"
+
+# Help Book: copy and build the search index (Help menu > Duffer Help)
+cp -R "$ROOT_DIR/Help/Duffer.help" "$BUNDLE_DIR/Contents/Resources/"
+HELP_RES="$BUNDLE_DIR/Contents/Resources/Duffer.help/Contents/Resources/en.lproj"
+hiutil -Cf "$HELP_RES/search.helpindex" "$HELP_RES"
 
 echo "Packaged: $BUNDLE_DIR"

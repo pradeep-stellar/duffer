@@ -158,6 +158,14 @@ struct ExplorerTableView: NSViewRepresentable {
                 let icon = NSWorkspace.shared.icon(forFile: item.url.path)
                 icon.size = NSSize(width: 16, height: 16)
                 cell.iconView.image = icon
+                cell.representedURL = item.url
+                if !item.isFolderContainer {
+                    Task { [weak cell] in
+                        // Replace the generic icon with a Quick Look thumbnail; skip if the row was reused.
+                        guard let thumb = await FileThumbnails.thumbnail(for: item), cell?.representedURL == item.url else { return }
+                        cell?.iconView.image = thumb
+                    }
+                }
                 cell.textField?.stringValue = displayName(for: item)
                 cell.textField?.isEditable = false
                 cell.textField?.delegate = self
@@ -453,12 +461,17 @@ final class ExplorerNSTableView: NSTableView {
         coord.appState.activeSide = coord.side
 
         switch event.keyCode {
-        case 36, 76: // Return / Enter -> Alt+Enter Properties, else Open
+        case 36, 76: // Return renames (Finder); Option+Return Properties; archives are read-only so open
             if event.modifierFlags.contains(.option) {
                 coord.appState.showPropertiesForSelection()
-            } else {
+            } else if coord.pane.isInsideArchive {
                 coord.appState.openSelection()
+            } else {
+                coord.beginInlineRename()
             }
+        case 125 where event.modifierFlags.contains(.command), // Cmd+Down
+             31 where event.modifierFlags.contains(.command): // Cmd+O
+            coord.appState.openSelection()
         case 96: // F5 -> Copy to other pane
             coord.appState.copySelectionToOtherPane()
         case 97: // F6 -> Move to other pane
@@ -489,6 +502,7 @@ final class ExplorerNSTableView: NSTableView {
 
 private final class NameTableCellView: NSTableCellView {
     let iconView = NSImageView()
+    var representedURL: URL?
 
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
